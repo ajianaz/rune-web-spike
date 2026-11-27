@@ -1,0 +1,7 @@
+node_modules/
+web/
+target/
+results-*.json
+worst-*.json
+package-lock.json
+package.json

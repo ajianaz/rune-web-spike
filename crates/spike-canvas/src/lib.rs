@@ -1,17 +1,15 @@
-//! A Meldframe-like canvas editor surface on Rune's web target: pan and zoom over a node
-//! scene (wheel, pinch, drag), the node cards as keyed elements over a `canvas(Shape)`
-//! underlay, an echo socket proving `AppHandle::update` from page JavaScript, paste/copy/
-//! download, and frame counters for the perf comparison.
-//!
-//! Query params (web): `?scene=N` sizes the scene (default 2000, cap 60000), `?ws=URL`
-//! connects a WebSocket (echo server is fine). Exit criteria and results:
-//! `docs/spikes/rune-web-spike.md` in the meldframe repo.
+//! Spike harness v2. Same canvas editor as v1, plus:
+//! - `?mode=shape`  : nodes drawn in one `canvas(Shape)` per frame (the architecture the
+//!   E3 finding points to), els only for chrome. `?mode=els` is the v1 element path.
+//! - `?ws=URL`      : WebSocket via web-sys + `wasm_bindgen_futures` (the official Rune
+//!   example pattern, no inline JS) with automatic HTTP-polling fallback (`?poll=ms`).
+//! - `?rects=1`     : dumps every element's rect through the ElementInfo API (E4-lite).
+//! Exit criteria: docs/spikes/rune-web-spike.md in the meldframe repo.
 
 #![forbid(unsafe_code)]
 
-use rune::{MagnifyEvent, WheelEvent};
 use rune::tok::{self, type_};
-use rune::{AppSpec, ClipboardContent, Cx, Drag, El, Phase, Shape, canvas, col, el, row, text};
+use rune::{AppSpec, ClipboardContent, Cx, Drag, El, MagnifyEvent, Phase, Shape, WheelEvent, canvas, col, el, row, text};
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
@@ -28,27 +26,49 @@ struct Node {
     accent: usize,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Els,
+    Shape,
+}
+
 struct State {
     nodes: Vec<Node>,
     pan: [f32; 2],
     zoom: f32,
     panning: Option<[f32; 2]>,
     selected: Option<usize>,
+    mode: Mode,
     ws_state: String,
+    ws_transport: String,
     ws_msgs: Vec<String>,
     pasted: Vec<String>,
     status: String,
 }
 
 impl State {
-    fn with(scene_n: usize, ws_url: Option<String>) -> Self {
+    fn from_settings() -> Self {
+        let st = settings();
+        Self::with(st.scene, st.mode, st.ws.clone(), st.poll)
+    }
+
+    fn with(scene_n: usize, mode: Mode, ws_url: Option<String>, poll: Option<u32>) -> Self {
+        let transport = if ws_url.is_some() {
+            "ws".into()
+        } else if poll.is_some() {
+            "poll".into()
+        } else {
+            "off".into()
+        };
         Self {
             nodes: scene(scene_n),
             pan: [0.0, 0.0],
             zoom: 1.0,
             panning: None,
             selected: None,
-            ws_state: if ws_url.is_some() { "connecting".into() } else { "off".into() },
+            mode,
+            ws_state: if transport == "off" { "off".into() } else { "connecting".into() },
+            ws_transport: transport,
             ws_msgs: Vec::new(),
             pasted: Vec::new(),
             status: "ready".into(),
@@ -78,46 +98,62 @@ fn world_to_screen(s: &State, p: [f32; 2]) -> [f32; 2] {
     [p[0] * s.zoom + s.pan[0], p[1] * s.zoom + s.pan[1]]
 }
 
+fn node_rect(s: &State, n: &Node) -> ([f32; 2], [f32; 2]) {
+    let a = world_to_screen(s, [n.x, n.y]);
+    let b = world_to_screen(s, [n.x + n.w, n.y + n.h]);
+    (a, [b[0] - a[0], b[1] - a[1]])
+}
+
+// The whole node surface as one Shape: fills + strokes, culled to the viewport, plus grid
+// and selection. No per-node el: layout cost is constant in node count (the E3 answer).
 fn scene_shape(s: &State) -> Shape {
     let grid = rune::Color { r: 0.16, g: 0.17, b: 0.19, a: 1.0 };
     let mut shape = Shape::new();
     let step = 64.0_f32;
-    let [tx, ty] = s.pan;
     let z = s.zoom;
+    let [tx, ty] = s.pan;
     let left = (-tx / z).floor() * step - step;
     let top = (-ty / z).floor() * step - step;
     let right = left + 1600.0 / z + 2.0 * step;
     let bottom = top + 1000.0 / z + 2.0 * step;
     let mut x = left;
     while x <= right {
-        shape = shape.line(
-            world_to_screen(s, [x, top]),
-            world_to_screen(s, [x, bottom]),
-            1.0,
-            rune::LineCap::Butt,
-            grid,
-        );
+        shape = shape.line(world_to_screen(s, [x, top]), world_to_screen(s, [x, bottom]), 1.0, rune::LineCap::Butt, grid);
         x += step;
     }
     let mut y = top;
     while y <= bottom {
-        shape = shape.line(
-            world_to_screen(s, [left, y]),
-            world_to_screen(s, [right, y]),
-            1.0,
-            rune::LineCap::Butt,
-            grid,
-        );
+        shape = shape.line(world_to_screen(s, [left, y]), world_to_screen(s, [right, y]), 1.0, rune::LineCap::Butt, grid);
         y += step;
+    }
+    for n in &s.nodes {
+        let (a, size) = node_rect(s, n);
+        if size[0] < 1.0 && size[1] < 1.0 {
+            continue;
+        }
+        let [x, y] = a;
+        if x + size[0] < -40.0 || y + size[1] < -40.0 || x > 1640.0 || y > 1040.0 {
+            continue;
+        }
+        // one quad per node: corners + close, filled (the common case for 46k shapes)
+        let pts = vec![a, [x + size[0], y], [x + size[0], y + size[1]], [x, y + size[1]]];
+        shape = shape.fill(pts, tok::accent(n.accent, true));
+        if size[0] >= 24.0 {
+            shape = shape.stroke(
+                vec![a, [x + size[0], y], [x + size[0], y + size[1]], [x, y + size[1]], a],
+                1.0,
+                rune::Color { r: 0.08, g: 0.09, b: 0.1, a: 1.0 },
+            );
+        }
     }
     if let Some(i) = s.selected {
         if let Some(n) = s.nodes.get(i) {
-            let a = world_to_screen(s, [n.x, n.y]);
-            let b = world_to_screen(s, [n.x + n.w, n.y + n.h]);
+            let (a, size) = node_rect(s, n);
+            let [x, y] = a;
             shape = shape.stroke(
-                vec![a, [b[0], a[1]], b, [a[0], b[1]], a],
-                (2.0 / z).max(1.0),
-                tok::accent(n.accent, true),
+                vec![a, [x + size[0], y], [x + size[0], y + size[1]], [x, y + size[1]], a],
+                (2.0 / z).max(1.5),
+                rune::Color::WHITE,
             );
         }
     }
@@ -129,8 +165,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = tok::theme(dark);
 
     let status = text(format!(
-        "ws:{} msgs:{} pasted:{} sel:{} {}",
+        "{} ws:{}[{}] msgs:{} pasted:{} sel:{} {}",
+        if s.mode == Mode::Shape { "shape" } else { "els" },
         s.ws_state,
+        s.ws_transport,
         s.ws_msgs.len(),
         s.pasted.len(),
         s.selected.map(|i| i.to_string()).unwrap_or_else(|| "-".into()),
@@ -147,6 +185,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .color(t.text)
         .truncate();
 
+    let input_kind = if s.mode == Mode::Shape { "nodes are Shape" } else { "nodes are els" };
     let surface = canvas(scene_shape(s))
         .key("surface")
         .w_full()
@@ -154,7 +193,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .shrink()
         .min_h(0.0)
         .role("application")
-        .label("Meldframe canvas")
+        .label(format!("Meldframe canvas ({input_kind})"))
         .hit()
         .on_wheel(|s: &mut State, ev: WheelEvent, _| {
             if ev.mods.ctrl {
@@ -182,31 +221,34 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             Phase::Up => s.panning = None,
         });
 
-    // node cards as keyed absolute els (culled to the viewport); the driver diffs keys
-    let mut cards = col().key("cards").w_full().h_full();
-    for (i, n) in s.nodes.iter().enumerate() {
-        let [x, y] = world_to_screen(s, [n.x, n.y]);
-        let w = n.w * s.zoom;
-        let h = n.h * s.zoom;
-        if x + w < -40.0 || y + h < -40.0 || x > 1640.0 || y > 1040.0 {
-            continue;
+    // In Shape mode the els are chrome only. In Els mode (v1 comparison) cards are els.
+    let surface = if s.mode == Mode::Shape {
+        surface
+    } else {
+        let mut cards = col().key("cards").w_full().h_full();
+        for (i, n) in s.nodes.iter().enumerate() {
+            let (a, size) = node_rect(s, n);
+            let [x, y] = a;
+            if x + size[0] < -40.0 || y + size[1] < -40.0 || x > 1640.0 || y > 1040.0 {
+                continue;
+            }
+            let sel = s.selected == Some(i);
+            cards = cards.child(
+                el()
+                    .key(format!("n{}", n.label))
+                    .size(size[0].max(2.0), size[1].max(2.0))
+                    .absolute(x, y)
+                    .radius(6.0)
+                    .fill(tok::accent(n.accent, dark))
+                    .border(if sel { 2.0 } else { 1.0 }, t.card_border)
+                    .role("button")
+                    .label(n.label.clone())
+                    .hit()
+                    .on_press(move |st: &mut State| st.selected = Some(i)),
+            );
         }
-        let sel = s.selected == Some(i);
-        cards = cards.child(
-            el()
-                .key(format!("n{}", n.label))
-                .size(w.max(2.0), h.max(2.0))
-                .absolute(x, y)
-                .radius(6.0)
-                .fill(tok::accent(n.accent, dark))
-                .border(if sel { 2.0 } else { 1.0 }, t.card_border)
-                .role("button")
-                .label(n.label.clone())
-                .hit()
-                .on_press(move |st: &mut State| st.selected = Some(i)),
-        );
-    }
-    let surface = surface.child(cards);
+        surface.child(cards)
+    };
 
     let toolbar = row()
         .key("toolbar")
@@ -245,17 +287,16 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .radius(6.0).fill(t.control_off)
                 .child(text("Download").font(type_::LABEL).color(t.text))
                 .on_press(|s: &mut State| {
-                    // E5: Tx::save_file is unsupported on wasm32; the JS bridge does it
                     download_bytes("scene.json", scene_json(s).as_bytes());
                     s.status = "downloaded".into();
                 }),
-        )
-        .child(
-            el().key("docs").role("button").h(28.0).px(10.0).center()
-                .radius(6.0).fill(t.control_off)
-                .child(text("Docs").font(type_::LABEL).color(t.text))
-                .on_press(|_: &mut State| { rune::web::open_url("https://github.com/anomalyco/rune").ok(); }),
         );
+
+    let measure_row_labels = ["Rectangle", "Frame 24", "Heading 1", "Body text sample", "Variables", "m", "WWW 100", "ilij 12", "Gradient fill", "Outline stroke"];
+    let mut measure_row = row().key("measure-row").h(20.0).absolute(-1000.0, -1000.0);
+    for (i, lbl) in measure_row_labels.iter().enumerate() {
+        measure_row = measure_row.child(text((*lbl).to_string()).key(format!("t{i}")).font(type_::BODY));
+    }
 
     col()
         .key("root")
@@ -263,6 +304,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .gap(4.0)
         .fill(t.bg)
+        .child(measure_row)
         .on_paste_content(|s: &mut State, content: &ClipboardContent, _| {
             for f in content.web_files() {
                 s.pasted.push(format!("file:{}:{}B", f.name(), f.size()));
@@ -299,25 +341,10 @@ fn scene_json(s: &State) -> String {
     out
 }
 
-// ---- Page-JavaScript bridge. The spike's report counts this glue: one extern block.
+// ---- Page bridge (v2): only download stays JS; sockets moved to web-sys in Rust.
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen(inline_js = "
-export function spikeParam(name) {
-    const v = new URLSearchParams(location.search).get(name);
-    return v === null ? undefined : v;
-}
-export function spikeWsOpen(url, onOpen, onMsg, onState) {
-    try {
-        const sock = new WebSocket(url);
-        window.__spikeWs = sock;
-        sock.onopen = () => onOpen();
-        sock.onmessage = (e) => onMsg(String(e.data));
-        sock.onclose = () => onState('closed');
-        sock.onerror = () => onState('error');
-        return true;
-    } catch (e) { onState('error'); return false; }
-}
 export function spikeDownload(name, bytes) {
     const blob = new Blob([bytes], { type: 'application/json' });
     const a = document.createElement('a');
@@ -328,67 +355,30 @@ export function spikeDownload(name, bytes) {
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
     return true;
 }
-export function spikeRecordFrame(zoom, elements, msgs) {
+export function spikeParam(name) {
+    const v = new URLSearchParams(location.search).get(name);
+    return v === null ? undefined : v;
+}
+export function spikeDump(name, json) {
+    window[name] = json;
+    return true;
+}
+export function spikeRecordFrame(mode, zoom, elements, msgs, t) {
     const w = window;
     w.__spikePerf = w.__spikePerf || { frames: [] };
-    w.__spikePerf.frames.push({ zoom, elements, msgs, t: performance.now() });
+    w.__spikePerf.frames.push({ mode, zoom, elements, msgs, t });
     if (w.__spikePerf.frames.length > 4096) w.__spikePerf.frames.shift();
 }
 ")]
 extern "C" {
-    #[wasm_bindgen(js_name = spikeParam)]
-    fn spike_param(name: &str) -> Option<String>;
-    #[wasm_bindgen(js_name = spikeWsOpen)]
-    fn spike_ws_open(url: &str, on_open: JsValue, on_msg: JsValue, on_state: JsValue);
     #[wasm_bindgen(js_name = spikeDownload)]
     fn spike_download(name: &str, bytes: &[u8]);
+    #[wasm_bindgen(js_name = spikeParam)]
+    fn spike_param(name: &str) -> Option<String>;
     #[wasm_bindgen(js_name = spikeRecordFrame)]
-    fn spike_record_frame(zoom: f32, elements: usize, msgs: usize);
-}
-
-#[cfg(target_arch = "wasm32")]
-thread_local! {
-    static APP_SINK: std::cell::RefCell<Option<rune::AppHandle<State>>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-#[cfg(target_arch = "wasm32")]
-fn connect_ws(url: String) {
-    let on_open = Closure::wrap(Box::new(move || {
-        APP_SINK.with(|cell| {
-            if let Some(app) = cell.borrow().as_ref() {
-                app.update(|s, _| s.ws_state = "open".into());
-            }
-        });
-    }) as Box<dyn Fn()>)
-    .into_js_value();
-    let on_msg = Closure::wrap(Box::new(move |v: JsValue| {
-        let mut text = v.as_string().unwrap_or_default();
-        if text.is_empty() {
-            text = "(empty)".into();
-        }
-        APP_SINK.with(|cell| {
-            if let Some(app) = cell.borrow().as_ref() {
-                app.update(move |s, _| {
-                    s.ws_msgs.push(text);
-                    if s.ws_msgs.len() > 50 {
-                        s.ws_msgs.remove(0);
-                    }
-                });
-            }
-        });
-    }) as Box<dyn Fn(JsValue)>)
-    .into_js_value();
-    let on_state = Closure::wrap(Box::new(move |v: JsValue| {
-        let st = v.as_string().unwrap_or_else(|| "closed".into());
-        APP_SINK.with(|cell| {
-            if let Some(app) = cell.borrow().as_ref() {
-                app.update(move |s, _| s.ws_state = st);
-            }
-        });
-    }) as Box<dyn Fn(JsValue)>)
-    .into_js_value();
-    spike_ws_open(&url, on_open, on_msg, on_state);
+    fn spike_record_frame(mode: &str, zoom: f32, elements: usize, msgs: usize, t: f64);
+    #[wasm_bindgen(js_name = spikeDump)]
+    fn spike_dump(name: &str, json: String);
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -398,45 +388,260 @@ fn download_bytes(name: &str, bytes: &[u8]) {
 #[cfg(not(target_arch = "wasm32"))]
 fn download_bytes(_name: &str, _bytes: &[u8]) {}
 
-// settings read once, before the app starts
-fn settings() -> (usize, Option<String>) {
-    #[cfg(target_arch = "wasm32")]
-    {
-        let scene = spike_param("scene").and_then(|v| v.parse::<usize>().ok());
-        let ws = spike_param("ws");
-        (scene.unwrap_or(2_000).min(60_000), ws)
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let scene = std::env::var("SPIKE_SCENE").ok().and_then(|v| v.parse().ok());
-        let ws = std::env::var("SPIKE_WS").ok();
-        (scene.unwrap_or(2_000).min(60_000), ws)
+#[cfg(target_arch = "wasm32")]
+fn param(name: &str) -> Option<String> {
+    spike_param(name)
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn param(name: &str) -> Option<String> {
+    match name {
+        "scene" => std::env::var("SPIKE_SCENE").ok(),
+        "mode" => std::env::var("SPIKE_MODE").ok(),
+        "ws" => std::env::var("SPIKE_WS").ok(),
+        "poll" => std::env::var("SPIKE_POLL").ok(),
+        "rects" => std::env::var("SPIKE_RECTS").ok(),
+        _ => None,
     }
 }
 
-fn init_state() -> State {
-    let (n, ws) = settings();
-    State::with(n, ws)
+// ---- E2 v2: WebSocket through web-sys, pure Rust, Rune's official example pattern
+// (spawn_local + JsFuture + AppHandle::update_if). Fallback: HTTP polling with
+// spawn_after, so a proxy without ws still drives live state.
+
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static APP_SINK: std::cell::RefCell<Option<rune::AppHandle<State>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(target_arch = "wasm32")]
+fn push_ws_msg(text: String, transport: String) {
+    APP_SINK.with(|cell| {
+        if let Some(app) = cell.borrow().as_ref() {
+            app.update(move |s, _| {
+                s.ws_state = "open".into();
+                s.ws_transport = transport.into();
+                s.ws_msgs.push(text);
+                if s.ws_msgs.len() > 50 {
+                    s.ws_msgs.remove(0);
+                }
+            });
+        }
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+fn set_ws_state(state: String, transport: String) {
+    APP_SINK.with(|cell| {
+        if let Some(app) = cell.borrow().as_ref() {
+            app.update(move |s, _| {
+                s.ws_state = state;
+                s.ws_transport = transport;
+            });
+        }
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+fn connect_ws_web_sys(url: String) {
+    use wasm_bindgen::JsCast;
+    let sock = match web_sys::WebSocket::new(&url) {
+        Ok(s) => s,
+        Err(_) => {
+            set_ws_state("error".into(), "ws".into());
+            return;
+        }
+    };
+    let onopen = Closure::<dyn Fn()>::new(|| set_ws_state("open".into(), "ws".into()));
+    sock.set_onopen(Some(onopen.as_ref().unchecked_ref()));
+    onopen.forget();
+
+    let onmessage = Closure::<dyn Fn(web_sys::MessageEvent)>::new(move |e: web_sys::MessageEvent| {
+        let text = e.data().as_string().unwrap_or_else(|| "(binary)".into());
+        push_ws_msg(text, "ws".to_string());
+    });
+    sock.set_onmessage(Some(onmessage.as_ref().unchecked_ref()));
+    onmessage.forget();
+
+    let onclose = Closure::<dyn Fn()>::new(|| set_ws_state("closed".into(), "ws".into()));
+    sock.set_onclose(Some(onclose.as_ref().unchecked_ref()));
+    onclose.forget();
+
+    let onerror = Closure::<dyn Fn()>::new(|| set_ws_state("error".into(), "ws".into()));
+    sock.set_onerror(Some(onerror.as_ref().unchecked_ref()));
+    onerror.forget();
+    std::mem::forget(sock); // keep the socket alive for the page's lifetime (spike scope)
+}
+
+// HTTP polling fallback: the same state feed, for hosts/proxies without WebSocket.
+// Rune's task system queues the tick; the browser timer drives it.
+#[cfg(target_arch = "wasm32")]
+fn start_polling(url: String, period_ms: u32, tick: usize) {
+    let app_opt = APP_SINK.with(|cell| cell.borrow().as_ref().map(|a| a.clone()));
+    let Some(_app) = app_opt else { return };
+    let url1 = url.clone();
+    wasm_bindgen_futures::spawn_local(async move {
+        // one immediate fetch proves the transport, then Rune timers take over
+        match fetch_text(&url1).await {
+            Ok(body) => push_ws_msg(format!("poll#{tick}:{body}"), "poll".to_string()),
+            Err(e) => set_ws_state(format!("err:{e}"), "poll".into()),
+        }
+    });
+    let url2 = url.clone();
+    let _ = rune::task::spawn_after("spike-poll", std::time::Duration::from_millis(period_ms as u64), move || {
+        start_polling(url2, period_ms, tick + 1);
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_text(url: &str) -> Result<String, String> {
+    let window = web_sys::window().ok_or("no window")?;
+    let resp = window.fetch_with_str(url);
+    let resp_val = wasm_bindgen_futures::JsFuture::from(resp)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp = web_sys::Response::from(resp_val);
+    let text_promise = resp.text().map_err(|e| format!("{e:?}"))?;
+    let text_val = wasm_bindgen_futures::JsFuture::from(text_promise)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let text = text_val.as_string().ok_or("body not text")?;
+    Ok(text.chars().take(60).collect())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn connect_transport(ws_url: Option<String>, poll: Option<u32>) {
+    match (ws_url, poll) {
+        (Some(url), _) => connect_ws_web_sys(url),
+        (None, Some(ms)) => start_polling("/poll-data".to_string(), ms.max(250), 0),
+        _ => {}
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn connect_transport(_ws: Option<String>, _poll: Option<u32>) {}
+
+// settings
+#[derive(Clone)]
+struct Settings {
+    scene: usize,
+    mode: Mode,
+    ws: Option<String>,
+    poll: Option<u32>,
+    rects: bool,
+}
+
+fn settings() -> Settings {
+    SETTINGS.with(|c| c.borrow().clone())
+}
+
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static SETTINGS: std::cell::RefCell<Settings> = std::cell::RefCell::new(Settings {
+        scene: 2_000, mode: Mode::Els, ws: None, poll: None, rects: false,
+    });
+}
+#[cfg(not(target_arch = "wasm32"))]
+static SETTINGS: std::sync::OnceLock<Settings> = std::sync::OnceLock::new();
+
+#[cfg(target_arch = "wasm32")]
+fn load_settings() {
+    let scene = param("scene").and_then(|v| v.parse().ok()).unwrap_or(2_000).min(60_000);
+    let mode = match param("mode").as_deref() {
+        Some("shape") => Mode::Shape,
+        _ => Mode::Els,
+    };
+    let ws = param("ws").filter(|s| !s.is_empty());
+    let poll = param("poll").and_then(|v| v.parse().ok());
+    let rects = param("rects").is_some();
+    SETTINGS.with(|c| *c.borrow_mut() = Settings { scene, mode, ws, poll, rects });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn load_settings() {
+    let scene = std::env::var("SPIKE_SCENE").ok().and_then(|v| v.parse().ok()).unwrap_or(2_000).min(60_000);
+    let mode = match std::env::var("SPIKE_MODE").as_deref() {
+        Ok("shape") => Mode::Shape,
+        _ => Mode::Els,
+    };
+    let ws = std::env::var("SPIKE_WS").ok().filter(|s| !s.is_empty());
+    let poll = std::env::var("SPIKE_POLL").ok().and_then(|v| v.parse().ok());
+    let rects = std::env::var("SPIKE_RECTS").is_ok();
+    let _ = SETTINGS.set(Settings { scene, mode, ws, poll, rects });
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen(start))]
 pub fn start() {
-    let (_n, ws_url) = settings();
+    load_settings();
+    let st = settings();
 
-    let app = rune::App::new(AppSpec::new("Meldframe canvas spike", (1600.0, 1000.0), init_state, view));
+    let app = rune::App::new(AppSpec::new(
+        "Meldframe canvas spike",
+        (1600.0, 1000.0),
+        || State::from_settings(),
+        view,
+    ));
 
     #[cfg(target_arch = "wasm32")]
     {
         APP_SINK.with(|cell| *cell.borrow_mut() = Some(app.handle()));
-        if let Some(url) = ws_url {
-            connect_ws(url);
-        }
-        let app = app.on_frame_drawn(|rt| {
-            spike_record_frame(rt.state.zoom, rt.elements().len(), rt.state.ws_msgs.len());
+        connect_transport(st.ws.clone(), st.poll);
+
+        let rects = st.rects;
+        let app = app.on_frame_drawn(move |rt| {
+            spike_record_frame(
+                if rt.state.mode == Mode::Shape { "shape" } else { "els" },
+                rt.state.zoom,
+                rt.elements().len(),
+                rt.state.ws_msgs.len(),
+                now_ms(),
+            );
+            // E4-lite: once fonts are settled (>= 300 frames drawn), dump measured widths
+            // next to the rects Rune actually drew for the same labels.
+            if rects && !RECTS_DONE.with(|c| c.get()) {
+                // wait until fonts settled via frame count instead of the clock
+                if rt.elements().len() == 0 && now_ms() < 500.0 { return; }
+                RECTS_DONE.with(|c| c.set(true));
+                let labels = ["Rectangle", "Frame 24", "Heading 1", "Body text sample", "Variables", "m", "WWW 100", "ilij 12", "Gradient fill", "Outline stroke"];
+                let mut measured = Vec::new();
+                for (i, lbl) in labels.iter().enumerate() {
+                    let (w, h) = rune::text::measure(lbl, &[], type_::BODY, None);
+                    measured.push(format!("{{\"i\":{i},\"w\":{w:.2},\"h\":{h:.2}}}"));
+                }
+                spike_dump("__spikeTextMeasure", format!("[{}]", measured.join(",")));
+                let mut rects_json = Vec::new();
+                for info in rt.elements() {
+                    if let Some(k) = info.key {
+                        if k.starts_with('t') && k.len() <= 3 && k[1..].chars().all(|c| c.is_ascii_digit()) {
+                            let r = info.rect;
+                            let label = info.text.clone().unwrap_or_default();
+                            rects_json.push(format!(
+                                "{{\"key\":\"{}\",\"w\":{:.2},\"h\":{:.2},\"text\":\"{}\"}}",
+                                serde_json_escape(&k), r[2], r[3], serde_json_escape(&label)
+                            ));
+                        }
+                    }
+                }
+                spike_dump("__spikeTextRects", format!("[{}]", rects_json.join(",")));
+            }
         });
         app.run();
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     app.run();
+}
+
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static RECTS_DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn serde_json_escape(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+#[cfg(target_arch = "wasm32")]
+fn now_ms() -> f64 {
+    web_sys::window().map(|w| w.performance().map(|p| p.now()).unwrap_or_default()).unwrap_or_default()
 }

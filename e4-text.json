@@ -1,0 +1,226 @@
+{
+  "measure": [
+    {
+      "i": 0,
+      "w": 61.19,
+      "h": 16.25
+    },
+    {
+      "i": 1,
+      "w": 58.23,
+      "h": 16.25
+    },
+    {
+      "i": 2,
+      "w": 60.38,
+      "h": 16.25
+    },
+    {
+      "i": 3,
+      "w": 106.2,
+      "h": 16.25
+    },
+    {
+      "i": 4,
+      "w": 56.64,
+      "h": 16.25
+    },
+    {
+      "i": 5,
+      "w": 11.39,
+      "h": 16.25
+    },
+    {
+      "i": 6,
+      "w": 64.42,
+      "h": 16.25
+    },
+    {
+      "i": 7,
+      "w": 29.47,
+      "h": 16.25
+    },
+    {
+      "i": 8,
+      "w": 70.44,
+      "h": 16.25
+    },
+    {
+      "i": 9,
+      "w": 85.11,
+      "h": 16.25
+    }
+  ],
+  "rects": [
+    {
+      "key": "t0",
+      "w": 61.19,
+      "h": 20,
+      "text": "Rectangle"
+    },
+    {
+      "key": "t1",
+      "w": 58.23,
+      "h": 20,
+      "text": "Frame 24"
+    },
+    {
+      "key": "t2",
+      "w": 60.38,
+      "h": 20,
+      "text": "Heading 1"
+    },
+    {
+      "key": "t3",
+      "w": 106.2,
+      "h": 20,
+      "text": "Body text sample"
+    },
+    {
+      "key": "t4",
+      "w": 56.64,
+      "h": 20,
+      "text": "Variables"
+    },
+    {
+      "key": "t5",
+      "w": 11.39,
+      "h": 20,
+      "text": "m"
+    },
+    {
+      "key": "t6",
+      "w": 64.42,
+      "h": 20,
+      "text": "WWW 100"
+    },
+    {
+      "key": "t7",
+      "w": 29.47,
+      "h": 20,
+      "text": "ilij 12"
+    },
+    {
+      "key": "t8",
+      "w": 70.44,
+      "h": 20,
+      "text": "Gradient fill"
+    },
+    {
+      "key": "t9",
+      "w": 85.11,
+      "h": 20,
+      "text": "Outline stroke"
+    }
+  ],
+  "rows": [
+    {
+      "i": 0,
+      "measuredW": 61.19,
+      "measuredH": 16.25,
+      "drawnW": 61.19,
+      "drawnH": 20,
+      "dW": 0,
+      "dH": -3.75,
+      "text": "Rectangle"
+    },
+    {
+      "i": 1,
+      "measuredW": 58.23,
+      "measuredH": 16.25,
+      "drawnW": 58.23,
+      "drawnH": 20,
+      "dW": 0,
+      "dH": -3.75,
+      "text": "Frame 24"
+    },
+    {
+      "i": 2,
+      "measuredW": 60.38,
+      "measuredH": 16.25,
+      "drawnW": 60.38,
+      "drawnH": 20,
+      "dW": 0,
+      "dH": -3.75,
+      "text": "Heading 1"
+    },
+    {
+      "i": 3,
+      "measuredW": 106.2,
+      "measuredH": 16.25,
+      "drawnW": 106.2,
+      "drawnH": 20,
+      "dW": 0,
+      "dH": -3.75,
+      "text": "Body text sample"
+    },
+    {
+      "i": 4,
+      "measuredW": 56.64,
+      "measuredH": 16.25,
+      "drawnW": 56.64,
+      "drawnH": 20,
+      "dW": 0,
+      "dH": -3.75,
+      "text": "Variables"
+    },
+    {
+      "i": 5,
+      "measuredW": 11.39,
+      "measuredH": 16.25,
+      "drawnW": 11.39,
+      "drawnH": 20,
+      "dW": 0,
+      "dH": -3.75,
+      "text": "m"
+    },
+    {
+      "i": 6,
+      "measuredW": 64.42,
+      "measuredH": 16.25,
+      "drawnW": 64.42,
+      "drawnH": 20,
+      "dW": 0,
+      "dH": -3.75,
+      "text": "WWW 100"
+    },
+    {
+      "i": 7,
+      "measuredW": 29.47,
+      "measuredH": 16.25,
+      "drawnW": 29.47,
+      "drawnH": 20,
+      "dW": 0,
+      "dH": -3.75,
+      "text": "ilij 12"
+    },
+    {
+      "i": 8,
+      "measuredW": 70.44,
+      "measuredH": 16.25,
+      "drawnW": 70.44,
+      "drawnH": 20,
+      "dW": 0,
+      "dH": -3.75,
+      "text": "Gradient fill"
+    },
+    {
+      "i": 9,
+      "measuredW": 85.11,
+      "measuredH": 16.25,
+      "drawnW": 85.11,
+      "drawnH": 20,
+      "dW": 0,
+      "dH": -3.75,
+      "text": "Outline stroke"
+    }
+  ],
+  "absDW": {
+    "min": 0,
+    "max": 0
+  },
+  "absDH": {
+    "min": 3.75,
+    "max": 3.75
+  }
+}

@@ -15,7 +15,9 @@ const get = (name, def) => {
   return i >= 0 && args[i + 1] !== undefined ? args[i + 1] : def;
 };
 const scene = get('scene', '2000');
+const mode = get('mode', 'els');
 const useWs = get('ws', '1') === '1';
+const pollMode = get('poll', '') !== '';
 const outFile = get('out', '');
 
 const root = new URL('./web/', import.meta.url).pathname;
@@ -25,6 +27,7 @@ const server = createServer((req, res) => {
   const p = req.url.split('?')[0];
   const f = p === '/' ? 'index.html' : p.slice(1);
   const file = join(root, f);
+  if (p === '/poll-data') { res.writeHead(200, {'content-type':'application/json'}); res.end(JSON.stringify({tick: Date.now()})); return; }
   if (!existsSync(file)) { missing.push(p); res.writeHead(404); res.end('no'); return; }
   res.writeHead(200, { 'content-type': mimes[extname(file)] || 'application/octet-stream' });
   res.end(readFileSync(file));
@@ -39,6 +42,8 @@ wss.on('connection', (sock) => {
     // echo with a marker so the app proves receipt came over the socket
     sock.send(`echo:${data}`);
   });
+  // server push: the Rust socket must receive these without any page-side send
+  ['push-1', 'push-2', 'push-3'].forEach((m, i) => setTimeout(() => sock.send(m), 300 + i * 200));
 });
 server.on('upgrade', (req, sock, head) => {
   if (req.url.startsWith('/echo')) wss.handleUpgrade(req, sock, head, s => wss.emit('connection', s, req));
@@ -46,9 +51,9 @@ server.on('upgrade', (req, sock, head) => {
 
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const port = server.address().port;
-const q = useWs
-  ? `?scene=${scene}&ws=${encodeURIComponent(`ws://127.0.0.1:${port}/echo`)}`
-  : `?scene=${scene}`;
+let q = `?scene=${scene}&mode=${mode}`;
+if (useWs) q += `&ws=${encodeURIComponent(`ws://127.0.0.1:${port}/echo`)}`;
+if (pollMode) q += `&poll=300`;
 const url = `http://127.0.0.1:${port}/${q}`;
 console.log('serving', url);
 
@@ -65,10 +70,6 @@ const result = { url, missing404: [], wsConnections: 0, wsMsgs: -1, wsLast: null
 
 await page.waitForSelector('canvas[data-rune-canvas]', { timeout: 45000 });
 await page.waitForTimeout(2500);
-
-// send a few pings over the socket; the echo server answers, the app counts receipts
-await page.waitForTimeout(500);
-await page.evaluate(() => window.__spikeWs?.readyState === 1 && ['ping-1', 'ping-2', 'ping-3'].forEach(m => window.__spikeWs.send(m)));
 
 // collect ws state readouts from the app's own status text
 const readState = () => page.evaluate(() => {
@@ -121,5 +122,5 @@ console.log(JSON.stringify(result, null, 2));
 if (outFile) writeFileSync(outFile, JSON.stringify(result, null, 2));
 await browser.close();
 server.close();
-const ok = result.idle.n > 0 && result.wsConnections === (useWs ? 1 : 0) && (!useWs || result.wsMsgs > 0);
+const ok = result.idle.n > 0 && result.wsConnections === ((useWs || pollMode) ? 1 : 0) && ((!useWs && !pollMode) || result.wsMsgs > 0);
 process.exit(ok ? 0 : 1);

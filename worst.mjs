@@ -11,6 +11,7 @@ const { chromium } = require('playwright');
 const args = process.argv.slice(2);
 const get = (n, d) => { const i = args.indexOf(`--${n}`); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
 const scene = get('scene', '5000');
+const mode = get('mode', 'els');
 const outFile = get('out', '');
 
 const root = new URL('./web/', import.meta.url).pathname;
@@ -25,7 +26,7 @@ const server = createServer((req, res) => {
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const port = server.address().port;
-const url = `http://127.0.0.1:${port}/?scene=${scene}`;
+const url = `http://127.0.0.1:${port}/?scene=${scene}&mode=${mode}`;
 console.log('serving', url);
 
 const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu'] });
@@ -60,7 +61,7 @@ const frames = await page.evaluate(() => {
   return { n: fs.length, p50: q(0.5), p95: q(0.95), max: deltas[deltas.length - 1] ?? null,
     minEls: Math.min(...counts), maxEls: Math.max(...counts), last: fs[fs.length - 1] ?? null };
 });
-const result = { scene: Number(scene), frames: frames.n, drawnElements: [frames.minEls, frames.maxEls],
+const result = { scene: Number(scene), mode, frames: frames.n, drawnElements: [frames.minEls, frames.maxEls],
   zoom: frames.last?.zoom ?? null, p50FrameMs: frames.p50, p95FrameMs: frames.p95, maxFrameMs: frames.max, errors: errors.slice(0, 6) };
 console.log(JSON.stringify(result, null, 2));
 if (outFile) writeFileSync(outFile, JSON.stringify(result, null, 2));

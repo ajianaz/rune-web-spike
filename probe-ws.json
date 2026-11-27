@@ -1,0 +1,37 @@
+{
+  "url": "http://127.0.0.1:58776/?scene=2000&mode=shape&ws=ws%3A%2F%2F127.0.0.1%3A58776%2Fecho",
+  "missing404": [],
+  "wsConnections": 1,
+  "wsMsgs": 3,
+  "wsLast": null,
+  "zoom": 1,
+  "idle": {
+    "n": 7,
+    "last": {
+      "mode": "shape",
+      "zoom": 1,
+      "elements": 13,
+      "msgs": 3,
+      "t": 815.8000000007451
+    },
+    "p50": 18.6,
+    "p95": 198.5
+  },
+  "duringZoom": {
+    "n": 50,
+    "p50": 85,
+    "p95": 112.1
+  },
+  "duringPan": null,
+  "elementsZoomed": 13,
+  "roles": {
+    "mirror": true,
+    "roles": {
+      "toolbar": 1
+    },
+    "named": [
+      "toolbar=\"Canvas actions\""
+    ]
+  },
+  "errors": []
+}
