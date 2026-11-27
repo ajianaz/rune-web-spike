@@ -15,4 +15,5 @@ package.json
 web/*
 !web/index.html
 !web/*.ttf
+!web/LICENSE-Inter.txt
 web-default/
