@@ -17,3 +17,4 @@ web/*
 !web/*.ttf
 !web/LICENSE-Inter.txt
 web-default/
+.DS_Store
