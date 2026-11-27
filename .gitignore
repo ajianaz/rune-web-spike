@@ -1,7 +1,18 @@
 node_modules/
-web/
 target/
 results-*.json
 worst-*.json
+budget-*.json
+soak-*.json
+e4-*.json
+ime.json
+probe-*.json
 package-lock.json
 package.json
+
+# build output of wasm-bindgen (regenerate per the issue instructions), but keep the
+# hand-written shell and the Inter faces the app needs served beside app.js
+web/*
+!web/index.html
+!web/*.ttf
+web-default/

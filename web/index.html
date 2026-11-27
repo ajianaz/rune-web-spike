@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Meldframe canvas spike (Rune web)</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #1c1d1f; }
+  canvas[data-rune-canvas] { display: block; }
+</style>
+</head>
+<body>
+<script>window.RUNE_GPU_LOG = '1';</script>
+<script>
+  // force CPU only when asked (screenshot runs); otherwise Rune picks WebGPU/WebGL2
+  if (new URLSearchParams(location.search).get('cpu') === '1') window.RUNE_CPU_FIRST = 'only';
+</script>
+<script type="module">
+  // warm the font cache before the app starts: Rune fetches full faces post-first-frame,
+  // which showed up as a 1.2 s stall on the first interaction in spike runs
+  try { await Promise.allSettled(['Inter-Regular.ttf', 'Inter-Medium.ttf', 'Inter-SemiBold.ttf'].map(f => fetch(f))); } catch {}
+  import init from './app.js';
+  window.__spikeBoot = performance.now();
+  await init();
+  window.__spikeReady = performance.now();
+</script>
+</body>
+</html>
