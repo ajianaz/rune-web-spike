@@ -858,6 +858,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "export"
+version = "0.0.0"
+dependencies = [
+ "meldframe-css",
+ "meldframe-layout",
+ "meldframe-module",
+ "meldframe-protocol",
+ "meldframe-render",
+]
+
+[[package]]
+name = "export-dialog"
+version = "0.0.0"
+dependencies = [
+ "export",
+ "meldframe-app-model",
+ "meldframe-layout",
+ "meldframe-protocol",
+ "meldframe-text",
+ "meldframe-variables",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1498,6 +1521,226 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "meldframe-activity"
+version = "0.0.0"
+dependencies = [
+ "meldframe-protocol",
+ "meldframe-revert",
+ "meldframe-text",
+]
+
+[[package]]
+name = "meldframe-app"
+version = "0.0.0"
+dependencies = [
+ "export-dialog",
+ "meldframe-activity",
+ "meldframe-app-model",
+ "meldframe-app-parts",
+ "meldframe-app-rules",
+ "meldframe-check",
+ "meldframe-checkpoints",
+ "meldframe-history",
+ "meldframe-layout",
+ "meldframe-protocol",
+ "meldframe-render",
+ "meldframe-revert",
+ "meldframe-sync",
+ "meldframe-text",
+ "meldframe-variables",
+ "serde",
+ "serde_json",
+ "variables-import-dialog",
+]
+
+[[package]]
+name = "meldframe-app-model"
+version = "0.0.0"
+dependencies = [
+ "meldframe-activity",
+ "meldframe-check",
+ "meldframe-protocol",
+ "meldframe-revert",
+ "serde",
+ "serde_json",
+ "ts-rs",
+]
+
+[[package]]
+name = "meldframe-app-parts"
+version = "0.0.0"
+dependencies = [
+ "meldframe-activity",
+ "meldframe-app-model",
+ "meldframe-check",
+ "meldframe-checkpoints",
+ "meldframe-order",
+ "meldframe-protocol",
+ "meldframe-render",
+ "meldframe-sync",
+ "meldframe-text",
+ "meldframe-variables",
+ "meldframe-variant",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "meldframe-app-rules"
+version = "0.0.0"
+dependencies = [
+ "meldframe-app-model",
+ "meldframe-check",
+ "meldframe-checkpoints",
+ "meldframe-layout",
+ "meldframe-order",
+ "meldframe-protocol",
+ "meldframe-render",
+ "meldframe-revert",
+ "meldframe-sync",
+ "meldframe-text",
+ "meldframe-variables",
+ "serde",
+]
+
+[[package]]
+name = "meldframe-check"
+version = "0.0.0"
+dependencies = [
+ "meldframe-css",
+ "meldframe-order",
+ "meldframe-protocol",
+ "meldframe-variables",
+ "serde_json",
+]
+
+[[package]]
+name = "meldframe-checkpoints"
+version = "0.0.0"
+dependencies = [
+ "meldframe-activity",
+ "meldframe-revert",
+ "meldframe-text",
+]
+
+[[package]]
+name = "meldframe-core"
+version = "0.0.0"
+dependencies = [
+ "meldframe-check",
+ "meldframe-order",
+ "meldframe-protocol",
+ "meldframe-variables",
+ "serde",
+]
+
+[[package]]
+name = "meldframe-css"
+version = "0.0.0"
+
+[[package]]
+name = "meldframe-history"
+version = "0.0.0"
+dependencies = [
+ "meldframe-check",
+ "meldframe-core",
+ "meldframe-protocol",
+ "meldframe-undo",
+]
+
+[[package]]
+name = "meldframe-layout"
+version = "0.0.0"
+dependencies = [
+ "meldframe-order",
+ "meldframe-protocol",
+ "serde",
+]
+
+[[package]]
+name = "meldframe-module"
+version = "0.0.0"
+
+[[package]]
+name = "meldframe-order"
+version = "0.0.0"
+dependencies = [
+ "meldframe-protocol",
+]
+
+[[package]]
+name = "meldframe-protocol"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ts-rs",
+]
+
+[[package]]
+name = "meldframe-render"
+version = "0.0.0"
+dependencies = [
+ "meldframe-css",
+ "meldframe-layout",
+ "meldframe-order",
+ "meldframe-protocol",
+ "meldframe-text",
+ "meldframe-variables",
+ "serde",
+]
+
+[[package]]
+name = "meldframe-revert"
+version = "0.0.0"
+dependencies = [
+ "meldframe-history",
+ "meldframe-protocol",
+ "meldframe-text",
+ "serde_json",
+]
+
+[[package]]
+name = "meldframe-sync"
+version = "0.0.0"
+dependencies = [
+ "meldframe-check",
+ "meldframe-core",
+ "meldframe-history",
+ "meldframe-protocol",
+ "meldframe-variables",
+ "serde_json",
+]
+
+[[package]]
+name = "meldframe-text"
+version = "0.0.0"
+
+[[package]]
+name = "meldframe-undo"
+version = "0.0.0"
+dependencies = [
+ "meldframe-protocol",
+]
+
+[[package]]
+name = "meldframe-variables"
+version = "0.0.0"
+dependencies = [
+ "meldframe-css",
+ "meldframe-protocol",
+]
+
+[[package]]
+name = "meldframe-variant"
+version = "0.0.0"
+dependencies = [
+ "meldframe-check",
+ "meldframe-core",
+ "meldframe-protocol",
+]
 
 [[package]]
 name = "memchr"
@@ -3106,7 +3349,11 @@ dependencies = [
 name = "spike-canvas"
 version = "0.0.1"
 dependencies = [
+ "meldframe-app",
+ "meldframe-protocol",
+ "meldframe-render",
  "rune",
+ "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -3500,6 +3747,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "ts-rs"
+version = "12.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "756050066659291d47a554a9f558125db17428b073c5ffce1daf5dcb0f7231d8"
+dependencies = [
+ "thiserror 2.0.21",
+ "ts-rs-macros",
+]
+
+[[package]]
+name = "ts-rs-macros"
+version = "12.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "38d90eea51bc7988ef9e674bf80a85ba6804739e535e9cab48e4bb34a8b652aa"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+ "termcolor",
+]
+
+[[package]]
 name = "ttf-parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3580,6 +3849,29 @@ dependencies = [
  "js-sys",
  "serde_core",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "variables-import"
+version = "0.0.0"
+dependencies = [
+ "meldframe-check",
+ "meldframe-css",
+ "meldframe-module",
+ "meldframe-protocol",
+ "meldframe-text",
+ "meldframe-variables",
+]
+
+[[package]]
+name = "variables-import-dialog"
+version = "0.0.0"
+dependencies = [
+ "meldframe-app-model",
+ "meldframe-app-rules",
+ "meldframe-protocol",
+ "meldframe-text",
+ "variables-import",
 ]
 
 [[package]]

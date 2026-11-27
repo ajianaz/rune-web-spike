@@ -1,0 +1,9 @@
+{
+  "steps": {
+    "afterClick": "selected n0 (0 effects)",
+    "afterMove": "moved (1 effects)",
+    "afterUndo": "undo (1 effects)",
+    "afterEmpty": "empty space (0 effects)"
+  },
+  "errors": []
+}

@@ -8,6 +8,8 @@
 
 #![forbid(unsafe_code)]
 
+mod doc;
+
 use rune::tok::{self, type_};
 use rune::{AppSpec, ClipboardContent, Cx, Drag, El, MagnifyEvent, Phase, Shape, TextEdit, WheelEvent, canvas, col, el, row, text, text_input};
 
@@ -30,10 +32,12 @@ struct Node {
 enum Mode {
     Els,
     Shape,
+    Doc,
 }
 
 struct State {
     nodes: Vec<Node>,
+    doc: Option<doc::DocState>,
     pan: [f32; 2],
     zoom: f32,
     panning: Option<[f32; 2]>,
@@ -63,7 +67,8 @@ impl State {
             "off".into()
         };
         Self {
-            nodes: scene(scene_n),
+            nodes: if mode == Mode::Doc { Vec::new() } else { scene(scene_n) },
+            doc: (mode == Mode::Doc).then(|| doc::DocState::new(scene_n.min(5_000))),
             pan: [0.0, 0.0],
             zoom: 1.0,
             panning: None,
@@ -98,6 +103,31 @@ fn scene(n: usize) -> Vec<Node> {
         .collect()
 }
 
+fn doc_shape(d: &doc::DocState) -> Shape {
+    let mut shape = Shape::new();
+    // selection + hover chrome reads through the app state; nodes painted as quads
+    for (a, size, fill) in d.quads().iter() {
+        let [x, y] = *a;
+        let [w, h] = *size;
+        if x + w < -40.0 || y + h < -40.0 || x > 1640.0 || y > 1040.0 {
+            continue;
+        }
+        let (r, g, b) = u32_to_rgb(*fill);
+        shape = shape.fill(
+            vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]],
+            rune::Color { r, g, b, a: 1.0 },
+        );
+    }
+    shape
+}
+
+fn u32_to_rgb(v: u32) -> (f32, f32, f32) {
+    let r = (((v >> 16) & 0xff) as f32) / 255.0;
+    let g = (((v >> 8) & 0xff) as f32) / 255.0;
+    let b = ((v & 0xff) as f32) / 255.0;
+    (r, g, b)
+}
+
 fn world_to_screen(s: &State, p: [f32; 2]) -> [f32; 2] {
     [p[0] * s.zoom + s.pan[0], p[1] * s.zoom + s.pan[1]]
 }
@@ -111,6 +141,10 @@ fn node_rect(s: &State, n: &Node) -> ([f32; 2], [f32; 2]) {
 // The whole node surface as one Shape: fills + strokes, culled to the viewport, plus grid
 // and selection. No per-node el: layout cost is constant in node count (the E3 answer).
 fn scene_shape(s: &State) -> Shape {
+    if let Some(d) = s.doc.as_ref() {
+        return doc_shape(d);
+    }
+
     let grid = rune::Color { r: 0.16, g: 0.17, b: 0.19, a: 1.0 };
     let mut shape = Shape::new();
     let step = 64.0_f32;
@@ -170,13 +204,20 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 
     let status = text(format!(
         "{} ws:{}[{}] msgs:{} pasted:{} sel:{} {}",
-        if s.mode == Mode::Shape { "shape" } else { "els" },
+        match s.mode {
+            Mode::Shape => "shape",
+            Mode::Doc => "doc",
+            Mode::Els => "els",
+        },
         s.ws_state,
         s.ws_transport,
         s.ws_msgs.len(),
         s.pasted.len(),
-        s.selected.map(|i| i.to_string()).unwrap_or_else(|| "-".into()),
-        s.status,
+        s.doc
+            .as_ref()
+            .and_then(|d| d.selected())
+            .unwrap_or_else(|| s.selected.map(|i| format!("el{i}")).unwrap_or_else(|| "-".into())),
+        s.doc.as_ref().map(|d| d.status().to_string()).unwrap_or_else(|| s.status.clone()),
     ))
     .key("status")
     .font(type_::LABEL)
@@ -200,7 +241,14 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .label(format!("Meldframe canvas ({input_kind})"))
         .hit()
         .on_wheel(|s: &mut State, ev: WheelEvent, tx| {
-            if ev.mods.ctrl {
+            if let Some(d) = s.doc.as_mut() {
+                if ev.mods.ctrl {
+                    d.zoom_by(-ev.dy / 400.0);
+                } else {
+                    d.pan_by(ev.dx, ev.dy);
+                }
+                d.prepare();
+            } else if ev.mods.ctrl {
                 s.zoom = (s.zoom * (1.0 - ev.dy / 400.0)).clamp(0.05, 8.0);
             } else {
                 s.pan[0] -= ev.dx;
@@ -210,20 +258,42 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             true
         })
         .on_magnify(|s: &mut State, ev: MagnifyEvent, _| {
-            s.zoom = (s.zoom * (1.0 + ev.delta)).clamp(0.05, 8.0);
+            if let Some(d) = s.doc.as_mut() {
+                d.zoom_by(ev.delta);
+                d.prepare();
+            } else {
+                s.zoom = (s.zoom * (1.0 + ev.delta)).clamp(0.05, 8.0);
+            }
             true
         })
         .on_drag(|s: &mut State, drag: &mut Drag, _| match drag.phase {
             Phase::Down => {
-                s.panning = Some(s.pan);
-                s.selected = None;
+                if let Some(d) = s.doc.as_mut() {
+                    d.drag_start();
+                } else {
+                    s.panning = Some(s.pan);
+                    s.selected = None;
+                }
             }
             Phase::Move => {
-                if let Some(start) = s.panning {
+                if let Some(d) = s.doc.as_mut() {
+                    d.drag_move(drag.dx, drag.dy);
+                    d.prepare();
+                } else if let Some(start) = s.panning {
                     s.pan = [start[0] + drag.dx, start[1] + drag.dy];
                 }
             }
-            Phase::Up => s.panning = None,
+            Phase::Up => {
+                if let Some(d) = s.doc.as_mut() {
+                    if drag.dx.abs() < 3.0 && drag.dy.abs() < 3.0 {
+                        d.click(drag.x, drag.y);
+                    }
+                    d.drag_end();
+                    d.refresh_hit();
+                } else {
+                    s.panning = None;
+                }
+            }
         });
 
     // In Shape mode the els are chrome only. In Els mode (v1 comparison) cards are els.
@@ -263,16 +333,22 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .gap(8.0)
         .padding(8.0)
         .child(
-            text(format!("{}%", (s.zoom * 100.0).round() as i32))
-                .key("zoom")
-                .font(type_::LABEL)
-                .color(t.text),
-        )
+            text(format!(
+                "{}%",
+                s.doc.as_ref().map_or((s.zoom * 100.0).round() as i32, |d| d.zoom_pct())
+            ))
+            .key("zoom")
+            .font(type_::LABEL)
+            .color(t.text))
         .child(
             el().key("fit").role("button").h(28.0).px(10.0).center()
                 .radius(6.0).fill(t.control_off)
                 .child(text("Fit").font(type_::LABEL).color(t.text))
-                .on_press(|s: &mut State| { s.zoom = 1.0; s.pan = [0.0, 0.0]; }),
+                .on_press(|s: &mut State| {
+                    let _ = &s.doc;
+                    s.zoom = 1.0;
+                    s.pan = [0.0, 0.0];
+                }),
         )
         .child(
             el().key("copy").role("button").h(28.0).px(10.0).center()
@@ -294,6 +370,28 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .on_press(|s: &mut State| {
                     download_bytes("scene.json", scene_json(s).as_bytes());
                     s.status = "downloaded".into();
+                }),
+        )
+        .child(
+            el().key("nudge").role("button").h(28.0).px(10.0).center()
+                .radius(6.0).fill(t.control_off)
+                .child(text("Move+10").font(type_::LABEL).color(t.text))
+                .on_press(|s: &mut State| {
+                    if let Some(d) = s.doc.as_mut() {
+                        d.move_selected(10.0, 0.0);
+                        d.refresh_hit();
+                    }
+                }),
+        )
+        .child(
+            el().key("undo").role("button").h(28.0).px(10.0).center()
+                .radius(6.0).fill(t.control_off)
+                .child(text("Undo").font(type_::LABEL).color(t.text))
+                .on_press(|s: &mut State| {
+                    if let Some(d) = s.doc.as_mut() {
+                        d.undo();
+                        d.refresh_hit();
+                    }
                 }),
         );
 
@@ -585,6 +683,7 @@ fn load_settings() {
     let scene = param("scene").and_then(|v| v.parse().ok()).unwrap_or(2_000).min(60_000);
     let mode = match param("mode").as_deref() {
         Some("shape") => Mode::Shape,
+        Some("doc") => Mode::Doc,
         _ => Mode::Els,
     };
     let ws = param("ws").filter(|s| !s.is_empty());

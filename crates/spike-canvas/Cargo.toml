@@ -14,3 +14,9 @@ rune = { workspace = true, default-features = true, features = ["keys-overlay"] 
 wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
 web-sys = { version = "0.3.106", features = ["Window", "WebSocket", "MessageEvent", "ErrorEvent", "Event", "Response", "Performance"] }
+
+# The meldframe app layer, straight from this checkout (spike-only path deps).
+meldframe-app = { path = "../../../meldframe/crates/app/meldframe-app" }
+meldframe-protocol = { path = "../../../meldframe/crates/core/meldframe-protocol" }
+meldframe-render = { path = "../../../meldframe/crates/core/meldframe-render" }
+serde_json = "1"
