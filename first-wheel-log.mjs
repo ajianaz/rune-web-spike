@@ -1,0 +1,32 @@
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+import { createServer } from 'node:http';
+import { readFileSync, existsSync } from 'node:fs';
+import { join, extname } from 'node:path';
+const root = new URL('./web/', import.meta.url).pathname;
+const mimes = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.ttf': 'font/ttf' };
+const server = createServer((req, res) => {
+  const p = req.url.split('?')[0];
+  const f = p === '/' ? 'index.html' : p.slice(1);
+  const file = join(root, f);
+  if (!existsSync(file)) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200, { 'content-type': mimes[extname(file)] || 'application/octet-stream' });
+  res.end(readFileSync(file));
+});
+await new Promise(r => server.listen(0, '127.0.0.1', r));
+const port = server.address().port;
+const browser = await chromium.launch({ headless: false, args: ['--enable-unsafe-webgpu'] });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const logs = [];
+page.on('console', m => logs.push(`[${m.type()}] ${m.text().slice(0, 200)}`));
+await page.goto(`http://127.0.0.1:${port}/?scene=100&mode=shape`, { waitUntil: 'domcontentloaded' });
+await page.waitForSelector('canvas[data-rune-canvas]', { timeout: 45000 });
+await page.waitForTimeout(2500);
+logs.length = 0;
+await page.mouse.move(720, 450);
+await page.mouse.wheel(0, 120);
+await page.waitForTimeout(2500);
+console.log('console during first wheel:');
+for (const l of logs.slice(0, 20)) console.log(' ', l);
+await browser.close(); server.close();

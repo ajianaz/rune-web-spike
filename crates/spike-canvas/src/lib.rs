@@ -9,7 +9,7 @@
 #![forbid(unsafe_code)]
 
 use rune::tok::{self, type_};
-use rune::{AppSpec, ClipboardContent, Cx, Drag, El, MagnifyEvent, Phase, Shape, WheelEvent, canvas, col, el, row, text};
+use rune::{AppSpec, ClipboardContent, Cx, Drag, El, MagnifyEvent, Phase, Shape, TextEdit, WheelEvent, canvas, col, el, row, text, text_input};
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
@@ -44,6 +44,8 @@ struct State {
     ws_msgs: Vec<String>,
     pasted: Vec<String>,
     status: String,
+    note: TextEdit,
+    note_chars: usize,
 }
 
 impl State {
@@ -72,6 +74,8 @@ impl State {
             ws_msgs: Vec::new(),
             pasted: Vec::new(),
             status: "ready".into(),
+            note: TextEdit::new(""),
+            note_chars: 0,
         }
     }
 }
@@ -138,7 +142,7 @@ fn scene_shape(s: &State) -> Shape {
         // one quad per node: corners + close, filled (the common case for 46k shapes)
         let pts = vec![a, [x + size[0], y], [x + size[0], y + size[1]], [x, y + size[1]]];
         shape = shape.fill(pts, tok::accent(n.accent, true));
-        if size[0] >= 24.0 {
+        if size[0] >= 24.0 && !NO_STROKE.with(|c| c.get()) {
             shape = shape.stroke(
                 vec![a, [x + size[0], y], [x + size[0], y + size[1]], [x, y + size[1]], a],
                 1.0,
@@ -195,13 +199,14 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .role("application")
         .label(format!("Meldframe canvas ({input_kind})"))
         .hit()
-        .on_wheel(|s: &mut State, ev: WheelEvent, _| {
+        .on_wheel(|s: &mut State, ev: WheelEvent, tx| {
             if ev.mods.ctrl {
                 s.zoom = (s.zoom * (1.0 - ev.dy / 400.0)).clamp(0.05, 8.0);
             } else {
                 s.pan[0] -= ev.dx;
                 s.pan[1] -= ev.dy;
             }
+            tx.instant(); // present at once: the first wheel after idle otherwise waits for a wake
             true
         })
         .on_magnify(|s: &mut State, ev: MagnifyEvent, _| {
@@ -320,6 +325,28 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(toolbar)
         .child(surface)
         .child(
+            row().key("composer").w_full().gap(8.0).padding(6.0)
+                .child(
+                    text_input(&s.note, type_::BODY).key("note").label("Note")
+                        .placeholder("Type here (IME ok)", t.text_secondary).color(t.text)
+                        .grow(1.0).h(36.0).padding(10.0).radius(8.0).fill(t.card)
+                        .on_edit(|st: &mut State| &mut st.note),
+                )
+                .child(
+                    el().key("commit").role("button").h(36.0).px(10.0).center()
+                        .radius(6.0).fill(t.control_off)
+                        .child(text("Add").font(type_::LABEL).color(t.text))
+                        .on_press(|st: &mut State| {
+                            let t = st.note.text.trim().to_string();
+                            if !t.is_empty() {
+                                st.note_chars += t.chars().count();
+                                st.note.clear();
+                            }
+                            st.status = format!("note+{}", st.note_chars);
+                        }),
+                ),
+        )
+        .child(
             row().key("statusbar").w_full().gap(12.0).padding(6.0)
                 .child(status)
                 .child(last_ws),
@@ -363,10 +390,10 @@ export function spikeDump(name, json) {
     window[name] = json;
     return true;
 }
-export function spikeRecordFrame(mode, zoom, elements, msgs, t) {
+export function spikeRecordFrame(mode, zoom, elements, msgs, t, sinceInput) {
     const w = window;
     w.__spikePerf = w.__spikePerf || { frames: [] };
-    w.__spikePerf.frames.push({ mode, zoom, elements, msgs, t });
+    w.__spikePerf.frames.push({ mode, zoom, elements, msgs, t, sinceInput });
     if (w.__spikePerf.frames.length > 4096) w.__spikePerf.frames.shift();
 }
 ")]
@@ -376,7 +403,7 @@ extern "C" {
     #[wasm_bindgen(js_name = spikeParam)]
     fn spike_param(name: &str) -> Option<String>;
     #[wasm_bindgen(js_name = spikeRecordFrame)]
-    fn spike_record_frame(mode: &str, zoom: f32, elements: usize, msgs: usize, t: f64);
+    fn spike_record_frame(mode: &str, zoom: f32, elements: usize, msgs: usize, t: f64, since_input: f64);
     #[wasm_bindgen(js_name = spikeDump)]
     fn spike_dump(name: &str, json: String);
 }
@@ -536,6 +563,15 @@ fn settings() -> Settings {
 }
 
 #[cfg(target_arch = "wasm32")]
+fn no_stroke() -> bool {
+    param("stroke").as_deref() == Some("0")
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn no_stroke() -> bool {
+    std::env::var("SPIKE_STROKE").as_deref() == Ok("0")
+}
+
+#[cfg(target_arch = "wasm32")]
 thread_local! {
     static SETTINGS: std::cell::RefCell<Settings> = std::cell::RefCell::new(Settings {
         scene: 2_000, mode: Mode::Els, ws: None, poll: None, rects: false,
@@ -584,6 +620,7 @@ pub fn start() {
 
     #[cfg(target_arch = "wasm32")]
     {
+        NO_STROKE.with(|c| c.set(no_stroke()));
         APP_SINK.with(|cell| *cell.borrow_mut() = Some(app.handle()));
         connect_transport(st.ws.clone(), st.poll);
 
@@ -595,6 +632,7 @@ pub fn start() {
                 rt.elements().len(),
                 rt.state.ws_msgs.len(),
                 now_ms(),
+                -1.0,
             );
             // E4-lite: once fonts are settled (>= 300 frames drawn), dump measured widths
             // next to the rects Rune actually drew for the same labels.
@@ -635,6 +673,7 @@ pub fn start() {
 #[cfg(target_arch = "wasm32")]
 thread_local! {
     static RECTS_DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static NO_STROKE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 fn serde_json_escape(s: &str) -> String {

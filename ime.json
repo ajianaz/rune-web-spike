@@ -1,0 +1,29 @@
+{
+  "mode": "shape",
+  "steps": {
+    "afterClick": {
+      "activeTag": "TEXTAREA",
+      "activeLabel": "Note",
+      "textareas": [
+        {
+          "label": "Note",
+          "focused": true
+        }
+      ]
+    },
+    "textareas": [
+      {
+        "label": "Note",
+        "focused": true
+      }
+    ],
+    "latinTyped": true,
+    "statusAfterLatin": "RectangleFrame 24Heading 1Body text sampleVariablesmWWW 100ilij 12Gradient fillOutline stroke | 100% | shape ws:off[off] msgs:0 pasted:0 sel:- note+12 | (no message)",
+    "cjkInserted": true,
+    "statusAfterCjk": "RectangleFrame 24Heading 1Body text sampleVariablesmWWW 100ilij 12Gradient fillOutline stroke | 100% | shape ws:off[off] msgs:0 pasted:0 sel:- note+19 | (no message)",
+    "statusAfterEmojiRtl": "RectangleFrame 24Heading 1Body text sampleVariablesmWWW 100ilij 12Gradient fillOutline stroke | 100% | shape ws:off[off] msgs:0 pasted:0 sel:- note+26 | (no message)",
+    "statusAfterEscape": "RectangleFrame 24Heading 1Body text sampleVariablesmWWW 100ilij 12Gradient fillOutline stroke | 100% | shape ws:off[off] msgs:0 pasted:0 sel:- note+26 | (no message)",
+    "statusAfterCompositionEvents": "RectangleFrame 24Heading 1Body text sampleVariablesmWWW 100ilij 12Gradient fillOutline stroke | 100% | shape ws:off[off] msgs:0 pasted:0 sel:- note+45 | (no message)"
+  },
+  "errors": []
+}

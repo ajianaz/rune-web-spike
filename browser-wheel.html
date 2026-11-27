@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}canvas{display:block;background:#223}</style></head>
+<body><canvas id="c" width="1440" height="900"></canvas>
+<script>
+const c = document.getElementById('c');
+const g = c.getContext('2d');
+let last = performance.now(), gaps = [];
+addEventListener('wheel', (e) => { e.preventDefault(); }, { passive: false });
+(function loop(){ const now = performance.now(); gaps.push(+(now-last).toFixed(1)); last = now;
+  g.fillStyle = '#223'; g.fillRect(0,0,1440,900);
+  requestAnimationFrame(loop); })();
+window.__gaps = gaps;
+</script></body></html>
